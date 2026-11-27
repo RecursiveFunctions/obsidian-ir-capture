@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "IR Capture for Obsidian",
+  "version": "0.1.0",
+  "description": "Batch open tabs with spread priorities, pull extracts and clozes from articles you already clipped, and grab video timestamps for Obsidian Incremental Reading.",
+  "permissions": ["activeTab", "tabs", "scripting", "storage"],
+  "action": {
+    "default_title": "IR Capture",
+    "default_popup": "popup.html"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "commands": {
+    "capture-extract": {
+      "suggested_key": {
+        "default": "Alt+Shift+X"
+      },
+      "description": "Send selected text as an IR extract under this page's topic"
+    },
+    "capture-timestamp": {
+      "suggested_key": {
+        "default": "Alt+Shift+M"
+      },
+      "description": "Capture current video or audio timestamp range"
+    }
+  }
+}

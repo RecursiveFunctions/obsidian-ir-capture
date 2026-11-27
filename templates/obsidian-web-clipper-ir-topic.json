@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "0.1.0",
+  "name": "IR Topic (Obsidian Incremental Reading)",
+  "behavior": "create",
+  "noteNameFormat": "{{title}}",
+  "path": "Reading Inbox",
+  "noteContentFormat": "{{content}}",
+  "properties": [
+    { "name": "ir-type", "value": "topic", "type": "text" },
+    { "name": "ir-priority", "value": "33", "type": "number" },
+    { "name": "url", "value": "{{url}}", "type": "text" },
+    {
+      "name": "ir_ref",
+      "value": "{{title}} | {{author}} | {{published}} | {{url}}",
+      "type": "text"
+    }
+  ]
+}
