@@ -21,20 +21,30 @@ async function deliverEnvelope(
   summaryLabel: string,
 ): Promise<void> {
   if (inboxDirHandle) {
-    const fh = await inboxDirHandle.getFileHandle(inboxFilename(env), { create: true });
-    const writable = await fh.createWritable();
-    await writable.write(JSON.stringify(env, null, 2));
-    await writable.close();
-    statusEl.textContent = `Wrote ${summaryLabel} to ${inboxDirHandle.name}/${inboxFilename(env)}.`;
-    return;
+    try {
+      const fh = await inboxDirHandle.getFileHandle(inboxFilename(env), { create: true });
+      const writable = await fh.createWritable();
+      await writable.write(JSON.stringify(env, null, 2));
+      await writable.close();
+      statusEl.textContent = `Wrote ${summaryLabel} to ${inboxDirHandle.name}/${inboxFilename(env)}.`;
+      return;
+    } catch {
+      // Directory handle permission expired or folder moved: degrade gracefully
+      // to the obsidian://ir-capture URI fallback instead of failing.
+      inboxDirHandle = null;
+    }
   }
   const uri = buildObsidianCaptureUri(vaultName, env);
   if (!uri) {
     statusEl.textContent = "Payload is larger than 30 KB; pick your .ir/inbox folder first.";
     return;
   }
-  await chrome.tabs.create({ url: uri });
-  statusEl.textContent = `Sent ${summaryLabel} via obsidian://ir-capture.`;
+  try {
+    await chrome.tabs.create({ url: uri });
+    statusEl.textContent = `Sent ${summaryLabel} via obsidian://ir-capture.`;
+  } catch {
+    statusEl.textContent = "Could not launch obsidian://ir-capture link.";
+  }
 }
 
 async function inspectActiveTab(): Promise<{
