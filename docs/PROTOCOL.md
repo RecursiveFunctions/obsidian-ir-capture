@@ -6,6 +6,8 @@ Keeping the boundary as plain files on disk means neither side has to run a loca
 
 ## Envelope shape
 
+Formal JSON Schema (Draft 2020-12): [`schemas/ir-inbox-envelope.schema.json`](../schemas/ir-inbox-envelope.schema.json).
+
 Each capture action writes one `.json` file named `cap_<timestamp>_<random>.json`:
 
 ```json
@@ -85,3 +87,14 @@ Creates a timestamped video or audio extract (`{ start, stop }` in seconds) unde
 ## URL cleanup
 
 Before writing `url` or `parentUrl`, `normalizeCaptureUrl` drops common ad/social tracking query parameters (`utm_*`, `fbclid`, `gclid`), strips URL hashes, and rejects non-HTTP schemes (`chrome://`, `file://`, `javascript:`). That way clipping the same page from two different links still matches the same topic in your vault.
+
+## Units, semantics, and Postel's Law tolerance
+
+| Field | Canonical producer unit / format | Consumer tolerance (`obsidian-incremental-reading`) |
+|---|---|---|
+| `schemaVersion` | Integer `1` | Accepts `1`, `"1"`, `"1.0"`, `"1.0.0"`, and `"0.1.0"` |
+| `createdAt` | UTC epoch milliseconds (`number`) | Accepts epoch ms, epoch seconds (`1e9..1e11`, multiplied by `1000`), or ISO-8601 strings (`"2026-12-01T15:30:00Z"`) |
+| `priority` | Percentile `number` in `[0, 100]` (`0` = highest priority, `100` = lowest; default `33`) | Clamps out-of-range numbers to `[0, 100]` and accepts numeric strings (`"22.5"`, `"22.5%"`) |
+| `startSec`, `stopSec` | Seconds (`number >= 0`, `stopSec > startSec`) | Accepts numbers (`410`) or `"MM:SS"` / `"HH:MM:SS"` strings (`"06:50"`, `"1:02:15"`) |
+| `reference` / YAML `ir_ref` | Object `{ title, author, date, source, link }` | Accepts aliases (`url` for `link`, `published` for `date`) and Obsidian Web Clipper's flat pipe-delimited string (`"Title \| Author \| Date \| URL"`) |
+| `markdown`, `selectionMarkdown`, `transcript` | UTF-8 Markdown (`<= 500,000` chars) | Strips active HTML (`<script>`, `<iframe>`, `<svg>`, etc.) and remote image beacons (`![](https://...)`) while preserving code blocks |
