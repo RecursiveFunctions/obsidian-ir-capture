@@ -39,7 +39,11 @@ function resolveHref(href: string, baseUrl?: string): string {
 export function htmlFragmentToMarkdown(html: string, baseUrl?: string): string {
   if (!html || !html.trim()) return "";
   let out = html
-    .replace(/<(script|style|noscript|nav|footer|aside|header|svg|iframe)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
+    .replace(
+      /<(script|style|noscript|nav|footer|aside|header|svg|iframe|object|embed|applet|form)\b[^>]*>[\s\S]*?<\/\1>/gi,
+      "",
+    )
+    .replace(/<(?:iframe|object|embed|applet|meta|link|base)\b[^>]*\/?>/gi, "")
     .replace(/<!--[\s\S]*?-->/g, "");
 
   out = out.replace(/<pre\b[^>]*>\s*<code\b[^>]*>([\s\S]*?)<\/code>\s*<\/pre>/gi, (_m, code: string) => {
@@ -66,14 +70,11 @@ export function htmlFragmentToMarkdown(html: string, baseUrl?: string): string {
     return `\n- ${inner.replace(/<\/?(p|div)\b[^>]*>/gi, " ").trim()}`;
   });
 
+  // Drop remote <img> embeds to plain alt text so clipped notes never carry
+  // auto-loading remote tracking pixels into the vault (SR-C1).
   out = out.replace(/<img\b[^>]*>/gi, (tag: string) => {
-    const srcMatch = /\bsrc=["']([^"']+)["']/i.exec(tag);
-    if (!srcMatch?.[1]) return "";
     const altMatch = /\balt=["']([^"']*)["']/i.exec(tag);
-    const resolved = resolveHref(srcMatch[1], baseUrl);
-    if (!resolved) return "";
-    const alt = (altMatch?.[1] ?? "").replace(/[\[\]]/g, "").trim();
-    return `![${alt}](${resolved})`;
+    return (altMatch?.[1] ?? "").replace(/[\[\]]/g, "").trim();
   });
 
   out = out.replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, label: string) => {
@@ -92,6 +93,7 @@ export function htmlFragmentToMarkdown(html: string, baseUrl?: string): string {
     .replace(/<[^>]+>/g, "");
 
   return decodeBasicEntities(out)
+    .replace(/</g, "&lt;")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim()

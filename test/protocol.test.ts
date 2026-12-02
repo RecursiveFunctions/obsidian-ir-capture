@@ -68,18 +68,21 @@ describe("IR Capture protocol & tab priority spreading", () => {
     assert.equal(buildObsidianCaptureUri("ResearchVault", huge), null);
   });
 
-  it("converts HTML article fragments into clean Markdown with resolved links and images", () => {
+  it("converts HTML article fragments into clean Markdown and strips remote image beacons and scripts", () => {
     const md = htmlFragmentToMarkdown(
       `<h1>Section Title</h1>
+       <script>alert(1)</script>
        <p>Read <strong>this</strong> and <a href="/paper.pdf">the PDF</a>.</p>
        <pre><code>const x = 1;</code></pre>
-       <img src="/fig1.png" alt="Figure 1" />`,
+       <img src="https://tracker.example/fig1.png" alt="Figure 1" />`,
       "https://example.com/articles/intro",
     );
     assert.ok(md.includes("# Section Title"));
+    assert.ok(!md.includes("alert(1)"));
     assert.ok(md.includes("**this**"));
     assert.ok(md.includes("[the PDF](https://example.com/paper.pdf)"));
     assert.ok(md.includes("```\nconst x = 1;\n```"));
-    assert.ok(md.includes("![Figure 1](https://example.com/fig1.png)"));
+    assert.ok(md.includes("Figure 1"));
+    assert.ok(!md.includes("tracker.example"));
   });
 });
