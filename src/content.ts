@@ -3,9 +3,99 @@ export interface PageSnapshot {
   title: string;
   selection: string;
   bodyText: string;
+  markdown: string;
   author?: string;
+  published?: string;
   mediaCurrentSec?: number;
   mediaDurationSec?: number;
+}
+
+function decodeBasicEntities(s: string): string {
+  return s
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'");
+}
+
+function resolveHref(href: string, baseUrl?: string): string {
+  const trimmed = href.trim();
+  if (!trimmed || /^javascript:/i.test(trimmed)) return "";
+  if (!baseUrl) return trimmed;
+  try {
+    return new URL(trimmed, baseUrl).toString();
+  } catch {
+    return trimmed;
+  }
+}
+
+/**
+ * Pure HTML-to-Markdown converter for article bodies and selections.
+ * Preserves headings, paragraphs, code blocks, inline formatting, lists,
+ * blockquotes, links, and images without external dependencies.
+ */
+export function htmlFragmentToMarkdown(html: string, baseUrl?: string): string {
+  if (!html || !html.trim()) return "";
+  let out = html
+    .replace(/<(script|style|noscript|nav|footer|aside|header|svg|iframe)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
+    .replace(/<!--[\s\S]*?-->/g, "");
+
+  out = out.replace(/<pre\b[^>]*>\s*<code\b[^>]*>([\s\S]*?)<\/code>\s*<\/pre>/gi, (_m, code: string) => {
+    const clean = decodeBasicEntities(code.replace(/<[^>]+>/g, "")).trim();
+    return `\n\n\`\`\`\n${clean}\n\`\`\`\n\n`;
+  });
+
+  for (let level = 1; level <= 6; level += 1) {
+    const hashes = "#".repeat(level);
+    const re = new RegExp(`<h${level}\\b[^>]*>([\\s\\S]*?)<\\/h${level}>`, "gi");
+    out = out.replace(re, (_m, inner: string) => `\n\n${hashes} ${inner.replace(/<[^>]+>/g, "").trim()}\n\n`);
+  }
+
+  out = out.replace(/<blockquote\b[^>]*>([\s\S]*?)<\/blockquote>/gi, (_m, inner: string) => {
+    const text = inner.replace(/<[^>]+>/g, "").trim();
+    const quoted = text
+      .split(/\r?\n/)
+      .map((l) => `> ${l.trim()}`)
+      .join("\n");
+    return `\n\n${quoted}\n\n`;
+  });
+
+  out = out.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (_m, inner: string) => {
+    return `\n- ${inner.replace(/<\/?(p|div)\b[^>]*>/gi, " ").trim()}`;
+  });
+
+  out = out.replace(/<img\b[^>]*>/gi, (tag: string) => {
+    const srcMatch = /\bsrc=["']([^"']+)["']/i.exec(tag);
+    if (!srcMatch?.[1]) return "";
+    const altMatch = /\balt=["']([^"']*)["']/i.exec(tag);
+    const resolved = resolveHref(srcMatch[1], baseUrl);
+    if (!resolved) return "";
+    const alt = (altMatch?.[1] ?? "").replace(/[\[\]]/g, "").trim();
+    return `![${alt}](${resolved})`;
+  });
+
+  out = out.replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, label: string) => {
+    const cleanLabel = label.replace(/<[^>]+>/g, "").trim();
+    const resolved = resolveHref(href, baseUrl);
+    if (!resolved) return cleanLabel;
+    return `[${cleanLabel || resolved}](${resolved})`;
+  });
+
+  out = out
+    .replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, "**$2**")
+    .replace(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1>/gi, "*$2*")
+    .replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (_m, c: string) => `\`${decodeBasicEntities(c.replace(/<[^>]+>/g, "")).trim()}\``)
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|section|article|ul|ol|table|tr)>/gi, "\n\n")
+    .replace(/<[^>]+>/g, "");
+
+  return decodeBasicEntities(out)
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+    .slice(0, 200_000);
 }
 
 export function collectPageSnapshot(): PageSnapshot {
@@ -13,8 +103,15 @@ export function collectPageSnapshot(): PageSnapshot {
   const authorMeta =
     document.querySelector<HTMLMetaElement>('meta[name="author"]')?.content ??
     document.querySelector<HTMLMetaElement>('meta[property="article:author"]')?.content;
+  const publishedMeta =
+    document.querySelector<HTMLMetaElement>('meta[property="article:published_time"]')?.content ??
+    document.querySelector<HTMLTimeElement>("time[datetime]")?.getAttribute("datetime") ??
+    undefined;
   const articleEl = document.querySelector("article, main, [role='main']") ?? document.body;
   const bodyText = (articleEl?.textContent ?? "").replace(/\n{3,}/g, "\n\n").trim().slice(0, 200_000);
+  const markdown = articleEl
+    ? htmlFragmentToMarkdown(articleEl.innerHTML, window.location.href) || bodyText
+    : bodyText;
 
   const mediaEl = document.querySelector<HTMLMediaElement>("video, audio");
   const mediaCurrentSec =
@@ -31,7 +128,9 @@ export function collectPageSnapshot(): PageSnapshot {
     title: document.title || window.location.href,
     selection: sel,
     bodyText,
+    markdown,
     ...(authorMeta?.trim() ? { author: authorMeta.trim() } : {}),
+    ...(publishedMeta?.trim() ? { published: publishedMeta.trim().slice(0, 10) } : {}),
     ...(mediaCurrentSec !== undefined ? { mediaCurrentSec } : {}),
     ...(mediaDurationSec !== undefined ? { mediaDurationSec } : {}),
   };
