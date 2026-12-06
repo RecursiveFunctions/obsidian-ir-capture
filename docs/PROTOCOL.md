@@ -1,14 +1,35 @@
-# Inbox capture format
+# Inbox capture protocol
 
-IR Capture and `obsidian-incremental-reading` talk through small JSON files dropped into `<vault>/.ir/inbox/` (or sent URL-encoded over `obsidian://ir-capture?vault=<name>&payload=<json>` when a browser cannot write to disk directly).
-
-Keeping the boundary as plain files on disk means neither side has to run a local HTTP server, and the Obsidian plugin keeps its zero-network build check intact.
-
-## Envelope shape
+`IR Capture` and `obsidian-incremental-reading` (`0.18.0+`) communicate through small JSON files written to `<vault>/.ir/inbox/` (with a fallback to `obsidian://ir-capture?vault=<name>&payload=<json>` on browsers without directory write access).
 
 Formal JSON Schema (Draft 2020-12): [`schemas/ir-inbox-envelope.schema.json`](../schemas/ir-inbox-envelope.schema.json).
 
-Each capture action writes one `.json` file named `cap_<timestamp>_<random>.json`:
+---
+
+## Lifecycle
+
+```mermaid
+sequenceDiagram
+    participant Ext as IR Capture (Browser)
+    participant Disk as <vault>/.ir/inbox/
+    participant Obs as Obsidian IR Plugin
+
+    Ext->>Disk: Write cap_<ts>_<rand>.json (atomic / complete JSON)
+    Obs->>Disk: Scan .ir/inbox/ on startup or command
+    Obs->>Obs: Validate schema, scrub HTML/scripts & remote image beacons
+    Obs->>Obs: Append topic / extract / cloze / media events to .ir/ ledger
+    Obs->>Disk: Delete processed cap_*.json file
+```
+
+> [!IMPORTANT]
+> **URI fallback confirmation**
+> When a clip arrives over `obsidian://ir-capture?payload=...` instead of `.ir/inbox/`, Obsidian shows a confirmation prompt naming the item count and source URL before importing, blocking drive-by web pages from silently injecting notes.
+
+---
+
+## Envelope and item shapes
+
+Every file is named `cap_<timestamp>_<random>.json` and wraps an `items` array so single clips and 30-tab batches share one format:
 
 ```json
 {
@@ -19,15 +40,15 @@ Each capture action writes one `.json` file named `cap_<timestamp>_<random>.json
 }
 ```
 
-Once the Obsidian plugin imports an envelope into the `.ir/` event log, it deletes the processed file from `.ir/inbox/`.
+| `kind` | What it creates in Obsidian | Key fields |
+| :--- | :--- | :--- |
+| `"topic"` | New reading topic (or attaches to the existing topic if the normalized URL is already in your vault) | `url`, `title`, `markdown`, `priority`, optional `concept`, `targetFolder`, `reference` |
+| `"extract"` | Highlighted child extract under `parentUrl` (creates a stub parent topic first if needed) | `parentUrl`, `parentTitle`, `selectionMarkdown`, `priority`, optional `reference` |
+| `"cloze"` | Fill-in-the-blank flashcard under `parentUrl` | `parentUrl`, `selectionMarkdown`, optional `clozeHint`, `priority`, `reference` |
+| `"media-clip"` | Timestamped video or audio clip (`startSec` to `stopSec`) under the media topic for `url` | `url`, `title`, `startSec`, `stopSec`, optional `transcript`, `reference` |
 
-## Item types
-
-An envelope can hold one item or a whole batch of open tabs.
-
-### `topic`
-
-Creates a new reading topic (or routes to an existing topic when the normalized URL already exists in the vault).
+<details>
+<summary><strong>Example item payloads</strong></summary>
 
 ```json
 {
@@ -47,28 +68,6 @@ Creates a new reading topic (or routes to an existing topic when the normalized 
 }
 ```
 
-### `extract` and `cloze`
-
-Attaches a highlighted passage or cloze item as a child of the topic matching `parentUrl`. If the vault doesn't have a topic for `parentUrl` yet, the plugin creates a stub parent topic first so the extract still has provenance and source citation metadata.
-
-```json
-{
-  "kind": "extract",
-  "parentUrl": "https://example.com/essay",
-  "parentTitle": "Some essay",
-  "selectionMarkdown": "The specific paragraph you want to keep.",
-  "priority": 18,
-  "reference": {
-    "title": "Some essay",
-    "link": "https://example.com/essay"
-  }
-}
-```
-
-### `media-clip`
-
-Creates a timestamped video or audio extract (`{ start, stop }` in seconds) under the media topic for `url`.
-
 ```json
 {
   "kind": "media-clip",
@@ -76,25 +75,23 @@ Creates a timestamped video or audio extract (`{ start, stop }` in seconds) unde
   "title": "Lecture 4",
   "startSec": 410,
   "stopSec": 445,
-  "transcript": "Optional caption text grabbed at the playhead.",
-  "reference": {
-    "title": "Lecture 4",
-    "link": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
-  }
+  "transcript": "Optional caption text at the playhead."
 }
 ```
 
-## URL cleanup
+</details>
 
-Before writing `url` or `parentUrl`, `normalizeCaptureUrl` drops common ad/social tracking query parameters (`utm_*`, `fbclid`, `gclid`), strips URL hashes, and rejects non-HTTP schemes (`chrome://`, `file://`, `javascript:`). That way clipping the same page from two different links still matches the same topic in your vault.
+---
 
-## Units, semantics, and Postel's Law tolerance
+## URL normalization and input tolerance
 
-| Field | Canonical producer unit / format | Consumer tolerance (`obsidian-incremental-reading`) |
-|---|---|---|
+Before writing `url` or `parentUrl`, `normalizeCaptureUrl` strips tracking parameters (`utm_*`, `fbclid`, `gclid`), drops URL fragments, and rejects non-HTTP schemes (`chrome://`, `file://`, `javascript:`) so clipping the same article from two different links matches the same vault topic.
+
+| Field | Producer format | Obsidian consumer tolerance |
+| :--- | :--- | :--- |
 | `schemaVersion` | Integer `1` | Accepts `1`, `"1"`, `"1.0"`, `"1.0.0"`, and `"0.1.0"` |
-| `createdAt` | UTC epoch milliseconds (`number`) | Accepts epoch ms, epoch seconds (`1e9..1e11`, multiplied by `1000`), or ISO-8601 strings (`"2026-12-01T15:30:00Z"`) |
-| `priority` | Percentile `number` in `[0, 100]` (`0` = highest priority, `100` = lowest; default `33`) | Clamps out-of-range numbers to `[0, 100]` and accepts numeric strings (`"22.5"`, `"22.5%"`) |
-| `startSec`, `stopSec` | Seconds (`number >= 0`, `stopSec > startSec`) | Accepts numbers (`410`) or `"MM:SS"` / `"HH:MM:SS"` strings (`"06:50"`, `"1:02:15"`) |
-| `reference` / YAML `ir_ref` | Object `{ title, author, date, source, link }` | Accepts aliases (`url` for `link`, `published` for `date`) and Obsidian Web Clipper's flat pipe-delimited string (`"Title \| Author \| Date \| URL"`) |
-| `markdown`, `selectionMarkdown`, `transcript` | UTF-8 Markdown (`<= 500,000` chars) | Strips active HTML (`<script>`, `<iframe>`, `<svg>`, etc.) and remote image beacons (`![](https://...)`) while preserving code blocks |
+| `createdAt` | UTC epoch ms (`number`) | Accepts epoch ms, epoch seconds (`1e9..1e11`), or ISO-8601 strings |
+| `priority` | Number in `[0, 100]` (`0` = top, default `33`) | Clamps out-of-range values and accepts numeric strings (`"22.5"`, `"22.5%"`) |
+| `startSec`, `stopSec` | Seconds (`number >= 0`, `stopSec > startSec`) | Accepts numbers (`410`) or `"MM:SS"` / `"HH:MM:SS"` strings (`"06:50"`) |
+| `reference` / `ir_ref` | `{ title, author, date, source, link }` | Accepts `url` / `published` aliases and Obsidian Web Clipper pipe strings (`"Title \| Author \| Date \| URL"`) |
+| `markdown`, `selectionMarkdown`, `transcript` | UTF-8 Markdown (`<= 500,000` chars) | Strips `<script>`, `<iframe>`, `<svg>`, raw HTML, and remote `![](https://...)` tracking images while keeping code blocks intact |

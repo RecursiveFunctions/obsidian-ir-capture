@@ -1,40 +1,70 @@
 # IR Capture for Obsidian
 
-Companion browser extension for [Obsidian Incremental Reading](https://github.com/RecursiveFunctions/obsidian-incremental-reading).
+[![Manifest V3](https://img.shields.io/badge/Chrome%20%2F%20Edge%20%2F%20Brave-Manifest%20V3-2563eb)](#install-from-source)
+[![Zero localhost server](https://img.shields.io/badge/transport-vault%20files%20%2F%20URI-16a34a)](#how-it-connects-to-obsidian)
+[![License: MIT](https://img.shields.io/github/license/RecursiveFunctions/obsidian-ir-capture)](LICENSE)
 
-## Do you actually need this?
+Companion browser extension for [Incremental Reading for Obsidian](https://github.com/RecursiveFunctions/obsidian-incremental-reading). Send batches of open research tabs, in-page highlights, clozes, and timestamped lecture clips straight into your reading queue without running a localhost server or adding network code to Obsidian.
 
-If you just want to save a single article as a Markdown note and read it later in your queue, Obsidian's official Web Clipper already handles that well. Import [`templates/obsidian-web-clipper-ir-topic.json`](templates/obsidian-web-clipper-ir-topic.json) into Obsidian Web Clipper and you are done.
+---
 
-This extension is for the stuff a generic page clipper doesn't know how to do because it has no idea how an incremental reading queue or extract tree works:
+## Web Clipper vs. IR Capture
 
-1. Clearing out 20 or 30 open research tabs at once without dumping all of them onto the same priority number. You check the tabs worth keeping, pick a priority band (say 15% to 55%), optionally tag a Concept Group, and send the batch in one click so they enter your queue staggered.
-2. Pulling extracts or clozes while reading in the browser (`Alt+Shift+X`). If that URL is already in your vault, new selections attach as child extracts under the existing topic instead of creating a duplicate note.
-3. Grabbing timestamped clips (`Alt+Shift+M`) while watching a lecture or listening to audio in the browser so `{ url, start, stop }` lands in your `.ir/` queue as a playable media extract.
-4. Saving page figures locally into your vault from the browser cache, since the Obsidian plugin itself ships with zero network code and never fetches remote URLs.
+> [!TIP]
+> **Only clipping single articles?**
+> If you just want to save one web page at a time as a Markdown topic, Obsidian's official Web Clipper already does a great job. Import [`templates/obsidian-web-clipper-ir-topic.json`](templates/obsidian-web-clipper-ir-topic.json) into Obsidian Web Clipper and you do not need a second extension.
 
-## How it talks to Obsidian
+Use **IR Capture** when you want workflows built specifically around an incremental reading queue:
 
-Most Obsidian browser tools either fire `obsidian://` links or talk to a localhost HTTP server plugin. Both have annoying failure modes: custom `obsidian://` URLs choke around 32 KB and yank window focus away from your browser on every clip, and running a local REST server means opening a port and installing a second plugin.
+| Workflow | Generic page clipper | IR Capture |
+| :--- | :--- | :--- |
+| **Triage 25 open research tabs at once** | Saves one tab at a time onto the same default priority | Check the tabs worth keeping, pick a priority band (such as `15%` to `55%`), assign a Concept Group, and send the whole batch staggered across your queue |
+| **Extract or cloze a paragraph mid-article (`Alt+Shift+X`)** | Creates a separate unconnected note | Attaches the highlight as a child extract or cloze under the existing vault topic for that URL |
+| **Clip a video or podcast timestamp (`Alt+Shift+M`)** | Saves page text only | Sends `{ url, start, stop }` so your review queue opens a playable clip at that exact timestamp |
+| **Offline privacy** | Varies by clipper/server | Writes plain JSON files to `<vault>/.ir/inbox/` so the Obsidian plugin stays at zero network requests |
 
-IR Capture writes JSON bundles straight into your vault's `.ir/inbox/` folder through the browser's File System Access API. You pick that folder once, and clips land quietly on disk even if Obsidian isn't open yet. For browsers that don't expose directory access (like Firefox), small clips fall back to `obsidian://ir-capture`.
+---
 
-The payload format is documented in [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
+## How it connects to Obsidian
 
-## Status
-
-Early `0.1.0` scaffold. The Manifest V3 popup, tab batching with priority spread, URL cleanup, keyboard shortcuts (`Alt+Shift+X` and `Alt+Shift+M`), `.ir/inbox/` writer, and `obsidian://ir-capture` fallback build and pass tests today. Full HTML-to-Markdown article extraction, local figure bundling, and the matching `.ir/inbox/` watcher inside `obsidian-incremental-reading` are next up.
-
-## Building from source
-
-```bash
-npm install
-npm test
-npm run build
+```mermaid
+flowchart LR
+    A[Browser tab, selection, or video<br/>Popup, Alt+Shift+X, Alt+Shift+M] --> B{Folder access available?}
+    B -->|Chromium / Brave / Edge| C[Write cap_*.json to<br/>&lt;vault&gt;/.ir/inbox/]
+    B -->|Firefox / fallback| D[Open obsidian://ir-capture<br/>Confirmation prompt in Obsidian]
+    C --> E[Incremental Reading 0.18+<br/>Sanitizes & imports into .ir/ queue]
+    D --> E
 ```
 
-That writes an unpacked Manifest V3 extension into `dist/`. In Chrome or Brave, open `chrome://extensions`, turn on Developer mode, click Load unpacked, and point it at `dist/`.
+> [!NOTE]
+> **Why files instead of a localhost port or raw `obsidian://` links?**
+> Custom `obsidian://` URLs hit length limits around 32 KB and steal window focus on every clip, while localhost HTTP bridges require keeping Obsidian open with an extra server plugin listening on a port. Writing small JSON files into `.ir/inbox/` works quietly in the background even when Obsidian is closed. Full file schema details live in [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
 
-## License
+---
 
-[MIT](LICENSE).
+## Shortcuts and current status
+
+| Trigger | Action |
+| :--- | :--- |
+| **Toolbar popup** | Select open tabs, pick a priority spread (`min%` to `max%`) and optional Concept Group, and send them in one batch |
+| `Alt+Shift+X` | Capture the highlighted selection on the current page as an extract or cloze |
+| `Alt+Shift+M` | Capture a timestamped video or audio clip from the active player |
+
+**Current status (`0.1.0`):** Tab batching with priority spreading, URL tracking-param cleanup, `Alt+Shift+X` / `Alt+Shift+M` shortcuts, `.ir/inbox/` file writing, `obsidian://ir-capture` fallback, and the matching receiver inside `obsidian-incremental-reading` (`0.18.0+`) all work and pass CI today. Full Readability-style page body cleanup and local image caching from the browser are next.
+
+---
+
+## Install from source
+
+```bash
+git clone https://github.com/RecursiveFunctions/obsidian-ir-capture.git
+cd obsidian-ir-capture
+npm install
+npm run test:ci   # unit tests + production extension bundle in dist/
+```
+
+1. Open `chrome://extensions` (or `brave://extensions` / `edge://extensions`).
+2. Enable **Developer mode** in the top right.
+3. Click **Load unpacked** and select the generated `dist/` folder.
+
+Released under the [MIT License](LICENSE).
