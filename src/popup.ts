@@ -266,8 +266,25 @@ async function initPopup(): Promise<void> {
       vaultName: vaultIn.value.trim(),
       concept: conceptIn.value.trim(),
     });
-    statusEl.textContent = "Extracting selected tabs...";
+    const checkedBoxes = Array.from(
+      document.querySelectorAll<HTMLInputElement>("#tab-list input[type='checkbox']:checked"),
+    );
     const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const hasBackgroundTabs = checkedBoxes.some(
+      (c) => c.dataset.tabId !== undefined && Number(c.dataset.tabId) !== activeTab?.id,
+    );
+    if (hasBackgroundTabs && typeof chrome.permissions?.contains === "function") {
+      try {
+        const origins = ["http://*/*", "https://*/*"];
+        const hasAllSites = await chrome.permissions.contains({ origins });
+        if (!hasAllSites && typeof chrome.permissions.request === "function") {
+          await chrome.permissions.request({ origins });
+        }
+      } catch {
+        // If declined or unsupported, background tabs still queue cleanly as URL + title topics.
+      }
+    }
+    statusEl.textContent = "Extracting selected tabs...";
     const candidates = await collectSelectedCandidates();
     const items = spreadTabBatchPriorities(candidates, {
       minPriority: Number(minIn.value) || 15,

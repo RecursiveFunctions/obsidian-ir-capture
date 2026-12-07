@@ -2,23 +2,29 @@
   "manifest_version": 3,
   "name": "IR Capture for Obsidian",
   "version": "0.1.0",
-  "description": "Batch open tabs with spread priorities, pull extracts and clozes from articles you already clipped, and grab video timestamps for Obsidian Incremental Reading.",
+  "description": "Batch open tabs with spread priorities, clip web extracts or clozes, and save media timestamps for Obsidian Incremental Reading.",
+  "homepage_url": "https://github.com/RecursiveFunctions/obsidian-ir-capture",
+  "minimum_chrome_version": "114",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
   "permissions": ["activeTab", "tabs", "scripting", "storage"],
-  "host_permissions": ["http://*/*", "https://*/*"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
   "action": {
     "default_title": "IR Capture",
-    "default_popup": "popup.html"
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png"
+    }
   },
   "background": {
     "service_worker": "background.js",
-    "scripts": ["background.js"],
     "type": "module"
-  },
-  "browser_specific_settings": {
-    "gecko": {
-      "id": "ir-capture@recursivefunctions.dev",
-      "strict_min_version": "109.0"
-    }
   },
   "commands": {
     "capture-extract": {

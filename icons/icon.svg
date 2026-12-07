@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1e1b2e" />
+      <stop offset="100%" stop-color="#11101a" />
+    </linearGradient>
+    <linearGradient id="accent" x1="28" y1="24" x2="104" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8b5cf6" />
+      <stop offset="100%" stop-color="#6d28d9" />
+    </linearGradient>
+    <linearGradient id="hl" x1="40" y1="54" x2="92" y2="66" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34d399" />
+      <stop offset="100%" stop-color="#10b981" />
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded squircle tile -->
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#bg)" stroke="#3b3358" stroke-width="3" />
+
+  <!-- Back stacked tab card (batch tabs) -->
+  <rect x="34" y="22" width="66" height="74" rx="11" fill="#2b2542" stroke="#5b4b8a" stroke-width="2.5" />
+
+  <!-- Front article card -->
+  <rect x="24" y="32" width="68" height="74" rx="11" fill="#f8fafc" />
+
+  <!-- Top Violet tab header bar -->
+  <path d="M24 43C24 36.9249 28.9249 32 35 32H81C87.0751 32 92 36.9249 92 43V46H24V43Z" fill="url(#accent)" />
+  <circle cx="34" cy="39" r="2.5" fill="#ede9fe" />
+  <circle cx="43" cy="39" r="2.5" fill="#c4b5fd" />
+
+  <!-- Highlighted extract bar -->
+  <rect x="33" y="55" width="50" height="11" rx="4" fill="url(#hl)" />
+
+  <!-- Clean reading lines -->
+  <rect x="33" y="73" width="46" height="6" rx="3" fill="#64748b" />
+  <rect x="33" y="85" width="34" height="6" rx="3" fill="#94a3b8" />
+
+  <!-- Priority / queue down-right badge -->
+  <circle cx="92" cy="92" r="18" fill="url(#accent)" stroke="#14121f" stroke-width="4" />
+  <path d="M92 83V99M92 99L85.5 92.5M92 99L98.5 92.5" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

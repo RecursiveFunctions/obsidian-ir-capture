@@ -6,9 +6,10 @@
   "description": "Browser capture extension for Incremental Reading in Obsidian: multi-tab priority spreading, in-page extracts, and video timestamps.",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "package": "node scripts/package-stores.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
-    "test:ci": "npm run typecheck && npm test && npm run build"
+    "test:ci": "npm run typecheck && npm test && npm run build && npm run package"
   },
   "devDependencies": {
     "@types/chrome": "^0.3.8",
