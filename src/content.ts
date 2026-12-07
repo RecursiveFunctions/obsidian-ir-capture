@@ -2,6 +2,7 @@ export interface PageSnapshot {
   url: string;
   title: string;
   selection: string;
+  selectionMarkdown: string;
   bodyText: string;
   markdown: string;
   author?: string;
@@ -34,7 +35,7 @@ function resolveHref(href: string, baseUrl?: string): string {
 /**
  * Pure HTML-to-Markdown converter for article bodies and selections.
  * Preserves headings, paragraphs, code blocks, inline formatting, lists,
- * blockquotes, links, and images without external dependencies.
+ * blockquotes, links, and alt text without external dependencies.
  */
 export function htmlFragmentToMarkdown(html: string, baseUrl?: string): string {
   if (!html || !html.trim()) return "";
@@ -46,7 +47,7 @@ export function htmlFragmentToMarkdown(html: string, baseUrl?: string): string {
     .replace(/<(?:iframe|object|embed|applet|meta|link|base)\b[^>]*\/?>/gi, "")
     .replace(/<!--[\s\S]*?-->/g, "");
 
-  out = out.replace(/<pre\b[^>]*>\s*<code\b[^>]*>([\s\S]*?)<\/code>\s*<\/pre>/gi, (_m, code: string) => {
+  out = out.replace(/<pre\b[^>]*>\s*(?:<code\b[^>]*>)?([\s\S]*?)(?:<\/code>\s*)?<\/pre>/gi, (_m, code: string) => {
     const clean = decodeBasicEntities(code.replace(/<[^>]+>/g, "")).trim();
     return `\n\n\`\`\`\n${clean}\n\`\`\`\n\n`;
   });
@@ -100,22 +101,51 @@ export function htmlFragmentToMarkdown(html: string, baseUrl?: string): string {
     .slice(0, 200_000);
 }
 
+/**
+ * Collects full article Markdown, rich selection Markdown, citation metadata,
+ * and active media playback position from the current document. Bundled into
+ * `dist/content-inject.js` (IIFE) for `chrome.scripting.executeScript({ files })`.
+ */
 export function collectPageSnapshot(): PageSnapshot {
-  const sel = window.getSelection()?.toString().trim() ?? "";
+  const baseUrl = window.location.href;
+  const selObj = window.getSelection();
+  const selPlain = selObj?.toString().trim() ?? "";
+  let selectionMarkdown = selPlain;
+  if (selObj && selObj.rangeCount > 0 && !selObj.isCollapsed) {
+    const parts: string[] = [];
+    for (let i = 0; i < selObj.rangeCount; i += 1) {
+      const container = document.createElement("div");
+      container.appendChild(selObj.getRangeAt(i).cloneContents());
+      const md = htmlFragmentToMarkdown(container.innerHTML, baseUrl);
+      if (md) parts.push(md);
+    }
+    if (parts.length > 0) selectionMarkdown = parts.join("\n\n");
+  }
+
   const authorMeta =
     document.querySelector<HTMLMetaElement>('meta[name="author"]')?.content ??
-    document.querySelector<HTMLMetaElement>('meta[property="article:author"]')?.content;
+    document.querySelector<HTMLMetaElement>('meta[property="article:author"]')?.content ??
+    document.querySelector<HTMLElement>('[rel="author"]')?.textContent ??
+    undefined;
   const publishedMeta =
     document.querySelector<HTMLMetaElement>('meta[property="article:published_time"]')?.content ??
+    document.querySelector<HTMLMetaElement>('meta[name="date"]')?.content ??
     document.querySelector<HTMLTimeElement>("time[datetime]")?.getAttribute("datetime") ??
     undefined;
-  const articleEl = document.querySelector("article, main, [role='main']") ?? document.body;
+
+  const articleEl =
+    document.querySelector("article, main, [role='main'], .post-content, .entry-content, #content") ??
+    document.body;
   const bodyText = (articleEl?.textContent ?? "").replace(/\n{3,}/g, "\n\n").trim().slice(0, 200_000);
   const markdown = articleEl
-    ? htmlFragmentToMarkdown(articleEl.innerHTML, window.location.href) || bodyText
+    ? htmlFragmentToMarkdown(articleEl.innerHTML, baseUrl) || bodyText
     : bodyText;
 
-  const mediaEl = document.querySelector<HTMLMediaElement>("video, audio");
+  const mediaCandidates = Array.from(document.querySelectorAll<HTMLMediaElement>("video, audio"));
+  const mediaEl =
+    mediaCandidates.find((m) => !m.paused && Number.isFinite(m.currentTime) && m.currentTime > 0) ??
+    mediaCandidates.find((m) => Number.isFinite(m.currentTime) && m.currentTime > 0) ??
+    mediaCandidates[0];
   const mediaCurrentSec =
     mediaEl && Number.isFinite(mediaEl.currentTime)
       ? Math.floor(mediaEl.currentTime)
@@ -126,12 +156,13 @@ export function collectPageSnapshot(): PageSnapshot {
       : undefined;
 
   return {
-    url: window.location.href,
-    title: document.title || window.location.href,
-    selection: sel,
+    url: baseUrl,
+    title: document.title || baseUrl,
+    selection: selPlain,
+    selectionMarkdown,
     bodyText,
     markdown,
-    ...(authorMeta?.trim() ? { author: authorMeta.trim() } : {}),
+    ...(authorMeta?.trim() ? { author: authorMeta.trim().slice(0, 300) } : {}),
     ...(publishedMeta?.trim() ? { published: publishedMeta.trim().slice(0, 10) } : {}),
     ...(mediaCurrentSec !== undefined ? { mediaCurrentSec } : {}),
     ...(mediaDurationSec !== undefined ? { mediaDurationSec } : {}),

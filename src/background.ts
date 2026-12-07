@@ -1,8 +1,52 @@
+import type { PageSnapshot } from "./content";
 import {
   buildInboxEnvelope,
   buildObsidianCaptureUri,
   normalizeCaptureUrl,
+  type IrInboxEnvelopeV1,
 } from "./protocol";
+import {
+  ensureReadWritePermission,
+  launchObsidianUri,
+  loadVaultDirectoryHandle,
+  writeEnvelopeToVaultHandle,
+} from "./storage";
+
+async function flashActionBadge(tabId: number, text: string, color: string): Promise<void> {
+  try {
+    await chrome.action.setBadgeBackgroundColor({ tabId, color });
+    await chrome.action.setBadgeText({ tabId, text });
+    setTimeout(() => {
+      void chrome.action.setBadgeText({ tabId, text: "" }).catch(() => {});
+    }, 2500);
+  } catch {
+    // Badge updates are best-effort on tabs closing mid-action.
+  }
+}
+
+async function deliverFromBackground(
+  env: IrInboxEnvelopeV1,
+  vaultName: string,
+  tabId: number,
+): Promise<void> {
+  try {
+    const savedHandle = await loadVaultDirectoryHandle();
+    if (savedHandle && (await ensureReadWritePermission(savedHandle, false))) {
+      await writeEnvelopeToVaultHandle(savedHandle, env);
+      await flashActionBadge(tabId, "OK", "#16a34a");
+      return;
+    }
+  } catch {
+    // Fall through to obsidian:// URI fallback.
+  }
+
+  const uri = buildObsidianCaptureUri(vaultName, env);
+  if (!uri) {
+    await flashActionBadge(tabId, "!", "#dc2626");
+    return;
+  }
+  await launchObsidianUri(uri, tabId);
+}
 
 chrome.commands.onCommand.addListener(async (command) => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -10,40 +54,43 @@ chrome.commands.onCommand.addListener(async (command) => {
   const cleanUrl = normalizeCaptureUrl(tab.url);
   if (!cleanUrl) return;
 
-  const [{ result }] = await chrome.scripting.executeScript({
-    target: { tabId: tab.id },
-    func: () => {
-      const selection = window.getSelection()?.toString().trim() ?? "";
-      const media = document.querySelector<HTMLMediaElement>("video, audio");
-      const currentSec =
-        media && Number.isFinite(media.currentTime) ? Math.floor(media.currentTime) : null;
-      return {
-        title: document.title || window.location.href,
-        selection,
-        currentSec,
-      };
-    },
-  });
+  let result: PageSnapshot | undefined;
+  try {
+    const injected = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      files: ["content-inject.js"],
+    });
+    result = injected[0]?.result as PageSnapshot | undefined;
+  } catch {
+    return;
+  }
 
   if (!result) return;
-  const stored = await chrome.storage.local.get(["vaultName"]);
+  const stored = await chrome.storage.local.get(["vaultName", "concept"]);
   const vaultName = typeof stored.vaultName === "string" ? stored.vaultName : "";
+  const concept = typeof stored.concept === "string" && stored.concept.trim() ? stored.concept.trim() : undefined;
+  const selectionMd = result.selectionMarkdown || result.selection;
 
-  if (command === "capture-extract" && result.selection) {
+  if (command === "capture-extract" && selectionMd) {
     const env = buildInboxEnvelope([
       {
         kind: "extract",
         parentUrl: cleanUrl,
         parentTitle: result.title,
-        selectionMarkdown: result.selection,
-        reference: { title: result.title, link: cleanUrl },
+        selectionMarkdown: selectionMd,
+        ...(concept ? { concept } : {}),
+        reference: {
+          title: result.title,
+          ...(result.author ? { author: result.author } : {}),
+          ...(result.published ? { date: result.published } : {}),
+          link: cleanUrl,
+        },
       },
     ]);
-    const uri = buildObsidianCaptureUri(vaultName, env);
-    if (uri) await chrome.tabs.update(tab.id, { url: uri });
-  } else if (command === "capture-timestamp" && result.currentSec !== null) {
-    const startSec = Math.max(0, result.currentSec - 15);
-    const stopSec = result.currentSec + 15;
+    await deliverFromBackground(env, vaultName, tab.id);
+  } else if (command === "capture-timestamp" && result.mediaCurrentSec !== undefined) {
+    const startSec = Math.max(0, result.mediaCurrentSec - 15);
+    const stopSec = result.mediaCurrentSec + 15;
     const env = buildInboxEnvelope([
       {
         kind: "media-clip",
@@ -51,11 +98,16 @@ chrome.commands.onCommand.addListener(async (command) => {
         title: result.title,
         startSec,
         stopSec,
-        ...(result.selection ? { transcript: result.selection } : {}),
-        reference: { title: result.title, link: cleanUrl },
+        ...(selectionMd ? { transcript: selectionMd } : {}),
+        ...(concept ? { concept } : {}),
+        reference: {
+          title: result.title,
+          ...(result.author ? { author: result.author } : {}),
+          ...(result.published ? { date: result.published } : {}),
+          link: cleanUrl,
+        },
       },
     ]);
-    const uri = buildObsidianCaptureUri(vaultName, env);
-    if (uri) await chrome.tabs.update(tab.id, { url: uri });
+    await deliverFromBackground(env, vaultName, tab.id);
   }
 });

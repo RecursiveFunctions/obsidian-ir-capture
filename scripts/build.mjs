@@ -15,6 +15,17 @@ await esbuild.build({
   sourcemap: false,
 });
 
+await esbuild.build({
+  entryPoints: ["src/content-inject.ts"],
+  bundle: true,
+  outfile: path.join(outDir, "content-inject.js"),
+  format: "iife",
+  globalName: "__irCaptureOut",
+  footer: { js: "__irCaptureOut.default;" },
+  target: "es2022",
+  sourcemap: false,
+});
+
 for (const asset of ["manifest.json", "popup.html"]) {
   fs.copyFileSync(asset, path.join(outDir, asset));
 }

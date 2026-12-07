@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "description": "Batch open tabs with spread priorities, pull extracts and clozes from articles you already clipped, and grab video timestamps for Obsidian Incremental Reading.",
   "permissions": ["activeTab", "tabs", "scripting", "storage"],
+  "host_permissions": ["http://*/*", "https://*/*"],
   "action": {
     "default_title": "IR Capture",
     "default_popup": "popup.html"

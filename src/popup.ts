@@ -1,87 +1,96 @@
+import type { PageSnapshot } from "./content";
 import {
   buildInboxEnvelope,
   buildObsidianCaptureUri,
-  inboxFilename,
   normalizeCaptureUrl,
   spreadTabBatchPriorities,
   type IrInboxEnvelopeV1,
   type TabBatchCandidate,
 } from "./protocol";
+import {
+  ensureReadWritePermission,
+  launchObsidianUri,
+  loadVaultDirectoryHandle,
+  resolveInboxDirectoryHandle,
+  saveVaultDirectoryHandle,
+  writeEnvelopeToVaultHandle,
+  type DirectoryHandleLike,
+} from "./storage";
 
 interface DirectoryPickerWindow extends Window {
-  showDirectoryPicker?: (options?: { mode?: "read" | "readwrite" }) => Promise<FileSystemDirectoryHandle>;
+  showDirectoryPicker?: (options?: { mode?: "read" | "readwrite" }) => Promise<DirectoryHandleLike>;
 }
 
-let inboxDirHandle: FileSystemDirectoryHandle | null = null;
+let vaultDirHandle: DirectoryHandleLike | null = null;
 
 async function deliverEnvelope(
   env: IrInboxEnvelopeV1,
   vaultName: string,
   statusEl: HTMLElement,
   summaryLabel: string,
+  activeTabId?: number,
 ): Promise<void> {
-  if (inboxDirHandle) {
+  if (!vaultDirHandle) {
+    vaultDirHandle = await loadVaultDirectoryHandle().catch(() => null);
+  }
+  if (vaultDirHandle) {
     try {
-      const fh = await inboxDirHandle.getFileHandle(inboxFilename(env), { create: true });
-      const writable = await fh.createWritable();
-      await writable.write(JSON.stringify(env, null, 2));
-      await writable.close();
-      statusEl.textContent = `Wrote ${summaryLabel} to ${inboxDirHandle.name}/${inboxFilename(env)}.`;
-      return;
+      const granted = await ensureReadWritePermission(vaultDirHandle, true);
+      if (granted) {
+        const { filename } = await writeEnvelopeToVaultHandle(vaultDirHandle, env);
+        statusEl.textContent = `Wrote ${summaryLabel} to .ir/inbox/${filename}.`;
+        return;
+      }
     } catch {
-      // Directory handle permission expired or folder moved: degrade gracefully
-      // to the obsidian://ir-capture URI fallback instead of failing.
-      inboxDirHandle = null;
+      // Directory moved or permission revoked; fall through to obsidian:// URI.
+      vaultDirHandle = null;
     }
   }
   const uri = buildObsidianCaptureUri(vaultName, env);
   if (!uri) {
-    statusEl.textContent = "Payload is larger than 30 KB; pick your .ir/inbox folder first.";
+    statusEl.textContent =
+      "Payload exceeds 30 KB URI limit; click Connect vault once to write full articles to .ir/inbox.";
     return;
   }
   try {
-    await chrome.tabs.create({ url: uri });
+    await launchObsidianUri(uri, activeTabId);
     statusEl.textContent = `Sent ${summaryLabel} via obsidian://ir-capture.`;
   } catch {
     statusEl.textContent = "Could not launch obsidian://ir-capture link.";
   }
 }
 
-async function inspectActiveTab(): Promise<{
-  url: string;
-  title: string;
-  selection: string;
-  currentSec: number | null;
-} | null> {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id || !tab.url) return null;
-  const cleanUrl = normalizeCaptureUrl(tab.url);
+async function inspectTabSnapshot(
+  tabId: number,
+  rawUrl: string,
+): Promise<(PageSnapshot & { cleanUrl: string }) | null> {
+  const cleanUrl = normalizeCaptureUrl(rawUrl);
   if (!cleanUrl) return null;
   try {
-    const [{ result }] = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: () => {
-        const selection = window.getSelection()?.toString().trim() ?? "";
-        const media = document.querySelector<HTMLMediaElement>("video, audio");
-        const currentSec =
-          media && Number.isFinite(media.currentTime) ? Math.floor(media.currentTime) : null;
-        return {
-          title: document.title || window.location.href,
-          selection,
-          currentSec,
-        };
-      },
+    const injected = await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ["content-inject.js"],
     });
+    const result = injected[0]?.result as PageSnapshot | undefined;
     if (!result) return null;
     return {
-      url: cleanUrl,
-      title: result.title,
-      selection: result.selection,
-      currentSec: result.currentSec,
+      ...result,
+      cleanUrl,
     };
   } catch {
     return null;
   }
+}
+
+async function inspectActiveTab(): Promise<{
+  tabId: number;
+  snap: PageSnapshot & { cleanUrl: string };
+} | null> {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id || !tab.url) return null;
+  const snap = await inspectTabSnapshot(tab.id, tab.url);
+  if (!snap) return null;
+  return { tabId: tab.id, snap };
 }
 
 async function renderOpenTabs(): Promise<void> {
@@ -113,10 +122,29 @@ async function collectSelectedCandidates(): Promise<TabBatchCandidate[]> {
   const checks = Array.from(
     document.querySelectorAll<HTMLInputElement>("#tab-list input[type='checkbox']:checked"),
   );
-  return checks.map((c) => ({
-    url: c.dataset.url ?? "",
-    title: c.dataset.title ?? "",
-  }));
+  return Promise.all(
+    checks.map(async (c) => {
+      const url = c.dataset.url ?? "";
+      const fallbackTitle = c.dataset.title ?? url;
+      const tabId = c.dataset.tabId !== undefined ? Number(c.dataset.tabId) : NaN;
+      if (Number.isInteger(tabId) && tabId >= 0) {
+        const snap = await inspectTabSnapshot(tabId, url);
+        if (snap) {
+          return {
+            url: snap.cleanUrl,
+            title: snap.title || fallbackTitle,
+            markdown: snap.markdown,
+            author: snap.author,
+            published: snap.published,
+          };
+        }
+      }
+      return {
+        url,
+        title: fallbackTitle,
+      };
+    }),
+  );
 }
 
 async function initPopup(): Promise<void> {
@@ -132,6 +160,14 @@ async function initPopup(): Promise<void> {
   if (typeof saved.vaultName === "string") vaultIn.value = saved.vaultName;
   if (typeof saved.concept === "string") conceptIn.value = saved.concept;
 
+  vaultDirHandle = await loadVaultDirectoryHandle().catch(() => null);
+  if (vaultDirHandle) {
+    const ready = await ensureReadWritePermission(vaultDirHandle, false).catch(() => false);
+    statusEl.textContent = ready
+      ? `Connected vault: ${vaultDirHandle.name} (.ir/inbox ready)`
+      : `Saved vault: ${vaultDirHandle.name} (will re-authorize on next capture)`;
+  }
+
   document.getElementById("select-all")?.addEventListener("click", () => {
     for (const c of document.querySelectorAll<HTMLInputElement>("#tab-list input[type='checkbox']")) {
       c.checked = true;
@@ -145,31 +181,45 @@ async function initPopup(): Promise<void> {
       return;
     }
     try {
-      inboxDirHandle = await picker({ mode: "readwrite" });
-      statusEl.textContent = `Connected drop folder: ${inboxDirHandle.name}`;
+      const picked = await picker({ mode: "readwrite" });
+      const { inferredVaultName } = await resolveInboxDirectoryHandle(picked);
+      vaultDirHandle = picked;
+      await saveVaultDirectoryHandle(picked);
+      if (inferredVaultName && !vaultIn.value.trim()) {
+        vaultIn.value = inferredVaultName;
+        await chrome.storage.local.set({ vaultName: inferredVaultName });
+      }
+      statusEl.textContent = `Connected vault: ${picked.name} (.ir/inbox ready)`;
     } catch {
-      statusEl.textContent = "Folder selection cancelled.";
+      statusEl.textContent = "Vault folder selection cancelled.";
     }
   });
 
   const handleSelectionCapture = async (kind: "extract" | "cloze") => {
-    const snap = await inspectActiveTab();
-    if (!snap || !snap.selection) {
+    const active = await inspectActiveTab();
+    const selMd = active?.snap.selectionMarkdown || active?.snap.selection || "";
+    if (!active || !selMd) {
       statusEl.textContent = "Highlight text on the active page first.";
       return;
     }
+    const { snap, tabId } = active;
     const env = buildInboxEnvelope([
       {
         kind,
-        parentUrl: snap.url,
+        parentUrl: snap.cleanUrl,
         parentTitle: snap.title,
-        selectionMarkdown: snap.selection,
+        selectionMarkdown: selMd,
         priority: Number(minIn.value) || 20,
         ...(conceptIn.value.trim() ? { concept: conceptIn.value.trim() } : {}),
-        reference: { title: snap.title, link: snap.url },
+        reference: {
+          title: snap.title,
+          ...(snap.author ? { author: snap.author } : {}),
+          ...(snap.published ? { date: snap.published } : {}),
+          link: snap.cleanUrl,
+        },
       },
     ]);
-    await deliverEnvelope(env, vaultIn.value, statusEl, `1 ${kind}`);
+    await deliverEnvelope(env, vaultIn.value, statusEl, `1 ${kind}`, tabId);
   };
 
   document.getElementById("capture-extract")?.addEventListener("click", () => {
@@ -181,27 +231,34 @@ async function initPopup(): Promise<void> {
   });
 
   document.getElementById("capture-media")?.addEventListener("click", async () => {
-    const snap = await inspectActiveTab();
-    if (!snap || snap.currentSec === null) {
+    const active = await inspectActiveTab();
+    if (!active || active.snap.mediaCurrentSec === undefined) {
       statusEl.textContent = "No active video or audio element found on this tab.";
       return;
     }
-    const startSec = Math.max(0, snap.currentSec - 15);
-    const stopSec = snap.currentSec + 15;
+    const { snap, tabId } = active;
+    const startSec = Math.max(0, snap.mediaCurrentSec! - 15);
+    const stopSec = snap.mediaCurrentSec! + 15;
+    const transcript = snap.selectionMarkdown || snap.selection;
     const env = buildInboxEnvelope([
       {
         kind: "media-clip",
-        url: snap.url,
+        url: snap.cleanUrl,
         title: snap.title,
         startSec,
         stopSec,
-        ...(snap.selection ? { transcript: snap.selection } : {}),
+        ...(transcript ? { transcript } : {}),
         priority: Number(minIn.value) || 20,
         ...(conceptIn.value.trim() ? { concept: conceptIn.value.trim() } : {}),
-        reference: { title: snap.title, link: snap.url },
+        reference: {
+          title: snap.title,
+          ...(snap.author ? { author: snap.author } : {}),
+          ...(snap.published ? { date: snap.published } : {}),
+          link: snap.cleanUrl,
+        },
       },
     ]);
-    await deliverEnvelope(env, vaultIn.value, statusEl, "media clip");
+    await deliverEnvelope(env, vaultIn.value, statusEl, "media clip", tabId);
   });
 
   document.getElementById("send-batch")?.addEventListener("click", async () => {
@@ -209,6 +266,8 @@ async function initPopup(): Promise<void> {
       vaultName: vaultIn.value.trim(),
       concept: conceptIn.value.trim(),
     });
+    statusEl.textContent = "Extracting selected tabs...";
+    const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
     const candidates = await collectSelectedCandidates();
     const items = spreadTabBatchPriorities(candidates, {
       minPriority: Number(minIn.value) || 15,
@@ -220,7 +279,7 @@ async function initPopup(): Promise<void> {
       return;
     }
     const env = buildInboxEnvelope(items);
-    await deliverEnvelope(env, vaultIn.value, statusEl, `${items.length} tab(s)`);
+    await deliverEnvelope(env, vaultIn.value, statusEl, `${items.length} tab(s)`, activeTab?.id);
   });
 }
 

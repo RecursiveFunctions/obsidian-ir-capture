@@ -46,11 +46,11 @@ flowchart LR
 
 | Trigger | Action |
 | :--- | :--- |
-| **Toolbar popup** | Select open tabs, pick a priority spread (`min%` to `max%`) and optional Concept Group, and send them in one batch |
-| `Alt+Shift+X` | Capture the highlighted selection on the current page as an extract or cloze |
+| **Toolbar popup** | Click **Connect vault** once (select your Obsidian vault folder), check open tabs, pick a priority spread (`min%` to `max%`) and optional Concept Group, and queue full article Markdown in one batch |
+| `Alt+Shift+X` | Capture the highlighted selection (preserving links, emphasis, and code) as an extract under that page's topic |
 | `Alt+Shift+M` | Capture a timestamped video or audio clip from the active player |
 
-**Current status (`0.1.0`):** Tab batching with priority spreading, URL tracking-param cleanup, `Alt+Shift+X` / `Alt+Shift+M` shortcuts, `.ir/inbox/` file writing, `obsidian://ir-capture` fallback, and the matching receiver inside `obsidian-incremental-reading` (`0.18.0+`) all work and pass CI today. Full Readability-style page body cleanup and local image caching from the browser are next.
+**Current status (`0.1.0`):** Multi-tab full-article Markdown extraction with priority spreading, rich HTML selection capture, URL tracking-param cleanup, `Alt+Shift+X` / `Alt+Shift+M` silent background drops (with toolbar badge feedback), persistent IndexedDB vault-folder access (`<vault>/.ir/inbox` auto-traversal), `obsidian://ir-capture` fallback, and automatic focus/background inbox draining inside `obsidian-incremental-reading` all work and pass CI today.
 
 ---
 
