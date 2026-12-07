@@ -36,15 +36,16 @@ All required store graphics are pre-rendered in `store-assets/` and `icons/` (sc
 ### Full Store Description
 
 ```text
-Companion browser clipper for the Incremental Reading plugin in Obsidian.
+Turn browser tab overload, web articles, and long video lectures into a structured Incremental Reading queue in Obsidian.
 
-Send batches of open research tabs, highlighted extracts, clozes, and video or podcast timestamps straight into your reading queue without running a localhost server or sending data over the network.
+Built as the companion clipper for Incremental Reading for Obsidian, IR Capture is designed for researchers, students, and lifelong learners who read across dozens of papers, essays, and recorded talks at once:
 
-Key workflows:
-- Batch open research tabs: Select the tabs worth keeping, choose a priority range (such as 15% to 55%) and optional Concept Group, and import full article Markdown staggered across your reading queue instead of piled onto one priority.
-- Mid-article extracts and clozes (Alt+Shift+X): Highlight a passage on any page to attach a formatted Markdown extract or cloze deletion under that article's topic in Obsidian.
-- Video and audio timestamps (Alt+Shift+M): Save playable start/stop media clips from lectures and talks straight into your review queue.
-- Zero servers, zero telemetry: Connect your local Obsidian vault folder once to drop plain JSON capture files into .ir/inbox/ silently in the background (with an automatic obsidian://ir-capture fallback for Firefox and Safari).
+- Triage 30 open tabs in one pass: Check the tabs worth reading, pick a priority spread (such as 15% for urgent papers down to 55% for weekend essays), assign a Concept Group, and stagger full article Markdown across your queue so a batch import never buries today's flashcards.
+- Extract and cloze while you read (Alt+Shift+X): Highlight the paragraph or claim that matters to attach a formatted Markdown extract or cloze deletion directly under that article's parent topic in Obsidian, automatically inheriting author, publication date, and source URL.
+- Incrementally review lectures and podcasts (Alt+Shift+M): Bookmark playable start/stop timestamp segments from long talks (along with any highlighted transcript lines) that open at that exact moment when they come due in Review.
+- Capture without breaking flow: Connect your vault folder once to queue tabs, extracts, and timestamps quietly in the background even when Obsidian is closed, with automatic import as soon as you switch back.
+
+Note: Captures are saved directly to your local Obsidian vault on your device (with an obsidian:// URI fallback); no accounts or external servers are used.
 ```
 
 ---
