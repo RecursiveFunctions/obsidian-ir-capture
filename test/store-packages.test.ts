@@ -42,6 +42,9 @@ describe("Browser store submission readiness (CWS, Firefox AMO, Edge)", () => {
     assert.equal(promoDim.width, 440);
     assert.equal(promoDim.height, 280);
     assert.equal(promoDim.colorType, 2, "promo tile must be 24-bit RGB without alpha");
+    const edgeLogoDim = readPngDimensions(path.join(root, "store-assets", "edge-logo-300x300.png"));
+    assert.equal(edgeLogoDim.width, 300);
+    assert.equal(edgeLogoDim.height, 300);
 
     // 3. Inspect Chromium zip manifest
     const baseManifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8")) as {

@@ -7,6 +7,8 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "package": "node scripts/package-stores.mjs",
+    "publish:amo": "node scripts/publish-stores.mjs amo",
+    "publish:edge": "node scripts/publish-stores.mjs edge",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
     "test:ci": "npm run typecheck && npm test && npm run build && npm run package"
