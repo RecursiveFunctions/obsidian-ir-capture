@@ -2,21 +2,21 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/RecursiveFunctions/obsidian-ir-capture/blob/main/schemas/ir-inbox-envelope.schema.json",
   "title": "IrInboxEnvelopeV1",
-  "description": "Shared data exchange envelope between browser capture producers (IR Capture extension, scripts, CLI tools) and the Obsidian Incremental Reading plugin (<vault>/.ir/inbox/*.json and obsidian://ir-capture?payload=...).",
+  "description": "Shared data exchange envelope between browser capture producers (IR Capture extension, scripts, CLI tools) and the Obsidian Incremental Reading plugin (<vault>/.ir/inbox/cap_*.json and obsidian://ir-capture?payload=...). Missing optional fields are omitted rather than null.",
   "type": "object",
   "required": ["schemaVersion", "id", "createdAt", "items"],
   "properties": {
     "schemaVersion": {
-      "description": "Envelope schema major version. Producers MUST send integer 1; consumers tolerate '1', '1.0', '1.0.0', and '0.1.0'.",
+      "description": "Envelope schema major version. Producers MUST send integer 1; consumers tolerate '1', '1.0', '1.0.0', and '0.1.0' and log normalized versions.",
       "enum": [1, "1", "1.0", "1.0.0", "0.1.0"]
     },
     "id": {
-      "description": "Unique envelope identifier scoped to the producer action (format: cap_<epoch_ms>_<random8>).",
+      "description": "Unique envelope identifier scoped to one capture action (canonical format: cap_<utc_epoch_ms>_<random8>, matching .ir/inbox/cap_*.json). Consumers normalize non-prefixed IDs to cap_<id> for URI payloads.",
       "type": "string",
-      "pattern": "^[A-Za-z0-9_.-]{1,160}$"
+      "pattern": "^cap_[A-Za-z0-9_.-]{1,156}$"
     },
     "createdAt": {
-      "description": "Envelope creation timestamp. Canonical form is UTC epoch milliseconds; consumers also accept UTC epoch seconds (1e9..1e11) and ISO-8601 date-time strings.",
+      "description": "Envelope creation timestamp in UTC epoch milliseconds (unit: ms since 1970-01-01T00:00:00Z). Consumers also tolerate UTC epoch seconds (1e9..1e11) and ISO-8601 date-time strings.",
       "oneOf": [
         { "type": "number", "minimum": 1 },
         { "type": "string", "format": "date-time" }
