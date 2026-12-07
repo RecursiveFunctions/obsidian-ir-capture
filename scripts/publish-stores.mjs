@@ -7,10 +7,10 @@ import path from "node:path";
  * Node's built-in `node:crypto` (zero external dependencies).
  */
 export function createAmoJwt(
-  jwtIssuer: string,
-  jwtSecret: string,
+  jwtIssuer,
+  jwtSecret,
   nowSec = Math.floor(Date.now() / 1000),
-): string {
+) {
   const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
   const payload = Buffer.from(
     JSON.stringify({

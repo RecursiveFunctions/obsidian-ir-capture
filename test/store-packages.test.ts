@@ -88,5 +88,20 @@ describe("Browser store submission readiness (CWS, Firefox AMO, Edge)", () => {
     assert.ok(sourceListing.includes("PRIVACY.md"));
     assert.ok(sourceListing.includes("src/popup.ts"));
     assert.ok(!sourceListing.some((p) => p.startsWith("node_modules/") || p.startsWith("dist/") || p.startsWith(".git/")));
+
+    // 6. Verify AMO v5 HS256 JWT signer in scripts/publish-stores.mjs runs cleanly under Node
+    const jwt = execFileSync(
+      process.execPath,
+      [
+        "-e",
+        'import("./scripts/publish-stores.mjs").then((m) => process.stdout.write(m.createAmoJwt("user:12345:67", "test-secret", 1765000000)))',
+      ],
+      { cwd: root, encoding: "utf8" },
+    );
+    const parts = jwt.split(".");
+    assert.equal(parts.length, 3);
+    const decodedPayload = JSON.parse(Buffer.from(parts[1]!, "base64url").toString("utf8"));
+    assert.equal(decodedPayload.iss, "user:12345:67");
+    assert.equal(decodedPayload.exp - decodedPayload.iat, 180);
   });
 });
