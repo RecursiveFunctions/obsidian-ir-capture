@@ -28,14 +28,15 @@ jobs:
       - name: Test, build, and package store archives
         run: npm run test:ci
 
-      - name: Upload store zips to GitHub Release
+      - name: Upload browser packages to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
+          ASSETS=(release/ir-capture-chromium-*.zip release/ir-capture-firefox-*.zip)
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release/*.zip --clobber
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
           else
-            gh release create "$TAG" release/*.zip --title "IR Capture $TAG" --generate-notes
+            gh release create "$TAG" "${ASSETS[@]}" --title "IR Capture $TAG" --generate-notes
           fi
